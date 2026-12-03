@@ -6,28 +6,46 @@
   <title>Monitor de Temperatura</title>
   <style>
     body { font-family: Arial, sans-serif; background:#0f172a; color:#fff;
-           display:flex; flex-direction:column; align-items:center; margin-top:50px; }
-    .card { background:#1e293b; padding:30px 50px; border-radius:16px; text-align:center; margin:10px; }
+           display:flex; flex-direction:column; align-items:center; margin-top:40px; }
+    .card { background:#1e293b; padding:25px 45px; border-radius:16px; text-align:center; margin:10px; }
     .big  { font-size:4rem; color:#38bdf8; }
+    .big.caliente { color:#f87171; }
     .row  { display:flex; gap:20px; flex-wrap:wrap; justify-content:center; }
     input { padding:8px; border-radius:8px; border:none; }
     button { padding:8px 14px; border-radius:8px; border:none; cursor:pointer; }
     #estado { margin-top:10px; font-size:.9rem; color:#94a3b8; }
+
+    .led { width:60px; height:60px; border-radius:50%; margin:10px auto;
+           background:#475569; border:3px solid #64748b; transition:all .3s; }
+    .led.on { background:#facc15; border-color:#fde047;
+              box-shadow:0 0 25px 10px rgba(250,204,21,.7); }
+    #txtFoco { font-weight:bold; font-size:1.2rem; }
   </style>
 </head>
 <body>
-  <h1>🌡️ Temperatura promedio</h1>
+  <h1>🌡️ Monitor de Temperatura</h1>
 
   <div>
     <input id="ip" placeholder="IP de la ESP32 (ej: 192.168.1.50)">
     <button onclick="guardarIP()">Conectar</button>
   </div>
 
-  <div class="card"><div class="big" id="prom">-- °C</div></div>
+  <div class="card">
+    Temperatura promedio
+    <div class="big" id="prom">-- °C</div>
+  </div>
+
   <div class="row">
     <div class="card">Sensor 1<br><b id="t1">--</b> °C</div>
     <div class="card">Sensor 2<br><b id="t2">--</b> °C</div>
+    <div class="card">
+      Foco
+      <div class="led" id="led"></div>
+      <div id="txtFoco">APAGADO</div>
+      <small>Se enciende sobre <span id="umbral">30</span> °C</small>
+    </div>
   </div>
+
   <div id="estado">Sin conexión</div>
 
   <script>
@@ -46,9 +64,18 @@
         const r = await fetch(`http://${ip}/temperatura`);
         const d = await r.json();
         if (d.error) throw new Error(d.error);
-        document.getElementById("prom").textContent = d.promedio.toFixed(2) + " °C";
+
+        const prom = document.getElementById("prom");
+        prom.textContent = d.promedio.toFixed(2) + " °C";
+        prom.classList.toggle("caliente", d.foco);
+
         document.getElementById("t1").textContent = d.t1.toFixed(2);
         document.getElementById("t2").textContent = d.t2.toFixed(2);
+        document.getElementById("umbral").textContent = d.umbral;
+
+        document.getElementById("led").classList.toggle("on", d.foco);
+        document.getElementById("txtFoco").textContent = d.foco ? "ENCENDIDO 💡" : "APAGADO";
+
         document.getElementById("estado").textContent =
           "Actualizado: " + new Date().toLocaleTimeString();
       } catch (e) {
@@ -56,7 +83,7 @@
       }
     }
 
-    setInterval(leer, 3000);
+    setInterval(leer, 2000);
     leer();
   </script>
 </body>
