@@ -12,14 +12,24 @@
     .big.caliente { color:#f87171; }
     .row  { display:flex; gap:20px; flex-wrap:wrap; justify-content:center; }
     input { padding:8px; border-radius:8px; border:none; }
-    button { padding:8px 14px; border-radius:8px; border:none; cursor:pointer; }
+    button { padding:10px 18px; border-radius:8px; border:none; cursor:pointer; font-size:1rem; }
+    button:disabled { opacity:.4; cursor:not-allowed; }
     #estado { margin-top:10px; font-size:.9rem; color:#94a3b8; }
 
     .led { width:60px; height:60px; border-radius:50%; margin:10px auto;
            background:#475569; border:3px solid #64748b; transition:all .3s; }
     .led.on { background:#facc15; border-color:#fde047;
               box-shadow:0 0 25px 10px rgba(250,204,21,.7); }
-    #txtFoco { font-weight:bold; font-size:1.2rem; }
+    .led.manual.on { background:#4ade80; border-color:#86efac;
+                     box-shadow:0 0 25px 10px rgba(74,222,128,.7); }
+    .txt { font-weight:bold; font-size:1.2rem; }
+
+    .modos { display:flex; gap:10px; justify-content:center; margin:10px 0; }
+    .btn-modo { background:#334155; color:#cbd5e1; }
+    .btn-modo.activo { background:#38bdf8; color:#0f172a; font-weight:bold; }
+
+    #btnManual { background:#22c55e; color:#fff; margin-top:8px; }
+    #btnManual.apagar { background:#ef4444; }
   </style>
 </head>
 <body>
@@ -35,14 +45,31 @@
     <div class="big" id="prom">-- °C</div>
   </div>
 
+  <div class="card">
+    Modo de operación
+    <div class="modos">
+      <button class="btn-modo" id="btnAuto" onclick="cambiarModo('auto')">⚙️ Automático</button>
+      <button class="btn-modo" id="btnModoManual" onclick="cambiarModo('manual')">🖐️ Manual</button>
+    </div>
+  </div>
+
   <div class="row">
     <div class="card">Sensor 1<br><b id="t1">--</b> °C</div>
     <div class="card">Sensor 2<br><b id="t2">--</b> °C</div>
+  </div>
+
+  <div class="row">
     <div class="card">
-      Foco
-      <div class="led" id="led"></div>
-      <div id="txtFoco">APAGADO</div>
-      <small>Se enciende sobre <span id="umbral">30</span> °C</small>
+      Relé 1 (Automático)
+      <div class="led" id="ledAuto"></div>
+      <div class="txt" id="txtAuto">APAGADO</div>
+      <small>Enciende sobre <span id="umbral">30</span> °C</small>
+    </div>
+    <div class="card">
+      Relé 2 (Manual)
+      <div class="led manual" id="ledManual"></div>
+      <div class="txt" id="txtManual">APAGADO</div>
+      <button id="btnManual" onclick="toggleManual()" disabled>Encender</button>
     </div>
   </div>
 
@@ -50,6 +77,8 @@
 
   <script>
     let ip = localStorage.getItem("esp32_ip") || "";
+    let modoActual = "auto";
+    let manualOn = false;
     document.getElementById("ip").value = ip;
 
     function guardarIP() {
@@ -58,30 +87,57 @@
       leer();
     }
 
-    async function leer() {
-      if (!ip) return;
-      try {
-        const r = await fetch(`http://${ip}/temperatura`);
-        const d = await r.json();
-        if (d.error) throw new Error(d.error);
-
-        const prom = document.getElementById("prom");
+    function pintar(d) {
+      const prom = document.getElementById("prom");
+      if (d.sensorError) {
+        prom.textContent = "-- °C";
+        document.getElementById("t1").textContent = "--";
+        document.getElementById("t2").textContent = "--";
+      } else {
         prom.textContent = d.promedio.toFixed(2) + " °C";
-        prom.classList.toggle("caliente", d.foco);
-
         document.getElementById("t1").textContent = d.t1.toFixed(2);
         document.getElementById("t2").textContent = d.t2.toFixed(2);
-        document.getElementById("umbral").textContent = d.umbral;
+      }
+      prom.classList.toggle("caliente", d.releAuto);
+      document.getElementById("umbral").textContent = d.umbral;
 
-        document.getElementById("led").classList.toggle("on", d.foco);
-        document.getElementById("txtFoco").textContent = d.foco ? "ENCENDIDO 💡" : "APAGADO";
+      modoActual = d.modo;
+      manualOn = d.releManual;
 
-        document.getElementById("estado").textContent =
-          "Actualizado: " + new Date().toLocaleTimeString();
+      document.getElementById("btnAuto").classList.toggle("activo", d.modo === "auto");
+      document.getElementById("btnModoManual").classList.toggle("activo", d.modo === "manual");
+
+      document.getElementById("ledAuto").classList.toggle("on", d.releAuto);
+      document.getElementById("txtAuto").textContent = d.releAuto ? "ENCENDIDO 💡" : "APAGADO";
+
+      document.getElementById("ledManual").classList.toggle("on", d.releManual);
+      document.getElementById("txtManual").textContent = d.releManual ? "ENCENDIDO 💡" : "APAGADO";
+
+      const btn = document.getElementById("btnManual");
+      btn.disabled = d.modo !== "manual";
+      btn.textContent = d.releManual ? "Apagar" : "Encender";
+      btn.classList.toggle("apagar", d.releManual);
+
+      document.getElementById("estado").textContent =
+        (d.sensorError ? "⚠️ Sensor desconectado | " : "") +
+        "Actualizado: " + new Date().toLocaleTimeString();
+    }
+
+    async function pedir(ruta) {
+      if (!ip) return;
+      try {
+        const r = await fetch(`http://${ip}${ruta}`);
+        const d = await r.json();
+        if (d.error) throw new Error(d.error);
+        pintar(d);
       } catch (e) {
         document.getElementById("estado").textContent = "Error de conexión: " + e.message;
       }
     }
+
+    function leer()          { pedir("/temperatura"); }
+    function cambiarModo(m)  { pedir("/modo?valor=" + m); }
+    function toggleManual()  { pedir("/manual?valor=" + (manualOn ? "off" : "on")); }
 
     setInterval(leer, 2000);
     leer();
