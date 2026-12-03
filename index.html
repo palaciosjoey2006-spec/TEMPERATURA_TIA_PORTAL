@@ -6,16 +6,28 @@
   <title>Monitor de Temperatura</title>
   <style>
     body { font-family: Arial, sans-serif; background:#0f172a; color:#fff;
-           display:flex; flex-direction:column; align-items:center; margin-top:40px; }
-    .card { background:#1e293b; padding:25px 45px; border-radius:16px; text-align:center; margin:10px; }
+           display:flex; flex-direction:column; align-items:center; margin:40px 10px; }
+    .card { background:#1e293b; padding:25px 40px; border-radius:16px; text-align:center; margin:10px; }
     .big  { font-size:4rem; color:#38bdf8; }
     .big.caliente { color:#f87171; }
     .row  { display:flex; gap:20px; flex-wrap:wrap; justify-content:center; }
     input { padding:8px; border-radius:8px; border:none; }
     button { padding:10px 18px; border-radius:8px; border:none; cursor:pointer; font-size:1rem; }
-    button:disabled { opacity:.4; cursor:not-allowed; }
+    button:disabled { opacity:.35; cursor:not-allowed; }
     #estado { margin-top:10px; font-size:.9rem; color:#94a3b8; }
 
+    /* Selector de modo (deslizable) */
+    .selector { display:flex; background:#334155; border-radius:30px; padding:5px;
+                position:relative; width:300px; margin:12px auto 0; }
+    .selector button { flex:1; background:transparent; color:#cbd5e1; border-radius:25px;
+                       z-index:1; transition:color .3s; font-weight:bold; }
+    .selector button.activo { color:#0f172a; }
+    .slider { position:absolute; top:5px; bottom:5px; width:calc(50% - 5px); left:5px;
+              background:#38bdf8; border-radius:25px; transition:transform .3s; }
+    .slider.manual { transform:translateX(100%); background:#4ade80; }
+    #msgModo { margin-top:12px; font-size:.9rem; color:#94a3b8; }
+
+    /* LEDs */
     .led { width:60px; height:60px; border-radius:50%; margin:10px auto;
            background:#475569; border:3px solid #64748b; transition:all .3s; }
     .led.on { background:#facc15; border-color:#fde047;
@@ -24,12 +36,12 @@
                      box-shadow:0 0 25px 10px rgba(74,222,128,.7); }
     .txt { font-weight:bold; font-size:1.2rem; }
 
-    .modos { display:flex; gap:10px; justify-content:center; margin:10px 0; }
-    .btn-modo { background:#334155; color:#cbd5e1; }
-    .btn-modo.activo { background:#38bdf8; color:#0f172a; font-weight:bold; }
-
-    #btnManual { background:#22c55e; color:#fff; margin-top:8px; }
-    #btnManual.apagar { background:#ef4444; }
+    /* Botones del pin 27 */
+    .botones { display:flex; gap:10px; justify-content:center; margin-top:10px; }
+    #btnOn  { background:#22c55e; color:#fff; font-weight:bold; }
+    #btnOff { background:#ef4444; color:#fff; font-weight:bold; }
+    .panel-manual { border:2px solid transparent; }
+    .panel-manual.habilitado { border-color:#4ade80; }
   </style>
 </head>
 <body>
@@ -46,11 +58,13 @@
   </div>
 
   <div class="card">
-    Modo de operación
-    <div class="modos">
-      <button class="btn-modo" id="btnAuto" onclick="cambiarModo('auto')">⚙️ Automático</button>
-      <button class="btn-modo" id="btnModoManual" onclick="cambiarModo('manual')">🖐️ Manual</button>
+    Selector de modo
+    <div class="selector">
+      <div class="slider" id="slider"></div>
+      <button id="btnAuto" onclick="cambiarModo('auto')">⚙️ Automático</button>
+      <button id="btnModoManual" onclick="cambiarModo('manual')">🖐️ Manual</button>
     </div>
+    <div id="msgModo">--</div>
   </div>
 
   <div class="row">
@@ -60,16 +74,20 @@
 
   <div class="row">
     <div class="card">
-      Relé 1 (Automático)
+      Pin 26 (Automático)
       <div class="led" id="ledAuto"></div>
       <div class="txt" id="txtAuto">APAGADO</div>
       <small>Enciende sobre <span id="umbral">30</span> °C</small>
     </div>
-    <div class="card">
-      Relé 2 (Manual)
+
+    <div class="card panel-manual" id="panelManual">
+      Pin 27 (Manual)
       <div class="led manual" id="ledManual"></div>
       <div class="txt" id="txtManual">APAGADO</div>
-      <button id="btnManual" onclick="toggleManual()" disabled>Encender</button>
+      <div class="botones">
+        <button id="btnOn"  onclick="accionManual('on')"  disabled>ENCENDER</button>
+        <button id="btnOff" onclick="accionManual('off')" disabled>APAGAR</button>
+      </div>
     </div>
   </div>
 
@@ -77,8 +95,6 @@
 
   <script>
     let ip = localStorage.getItem("esp32_ip") || "";
-    let modoActual = "auto";
-    let manualOn = false;
     document.getElementById("ip").value = ip;
 
     function guardarIP() {
@@ -88,6 +104,9 @@
     }
 
     function pintar(d) {
+      const esManual = d.modo === "manual";
+
+      // Temperaturas
       const prom = document.getElementById("prom");
       if (d.sensorError) {
         prom.textContent = "-- °C";
@@ -101,22 +120,24 @@
       prom.classList.toggle("caliente", d.releAuto);
       document.getElementById("umbral").textContent = d.umbral;
 
-      modoActual = d.modo;
-      manualOn = d.releManual;
+      // Selector de modo
+      document.getElementById("slider").classList.toggle("manual", esManual);
+      document.getElementById("btnAuto").classList.toggle("activo", !esManual);
+      document.getElementById("btnModoManual").classList.toggle("activo", esManual);
+      document.getElementById("msgModo").textContent = esManual
+        ? "Modo MANUAL: tú controlas el pin 27 con los botones"
+        : "Modo AUTOMÁTICO: el pin 26 se enciende solo por temperatura";
 
-      document.getElementById("btnAuto").classList.toggle("activo", d.modo === "auto");
-      document.getElementById("btnModoManual").classList.toggle("activo", d.modo === "manual");
-
+      // Pin 26
       document.getElementById("ledAuto").classList.toggle("on", d.releAuto);
       document.getElementById("txtAuto").textContent = d.releAuto ? "ENCENDIDO 💡" : "APAGADO";
 
+      // Pin 27
       document.getElementById("ledManual").classList.toggle("on", d.releManual);
       document.getElementById("txtManual").textContent = d.releManual ? "ENCENDIDO 💡" : "APAGADO";
-
-      const btn = document.getElementById("btnManual");
-      btn.disabled = d.modo !== "manual";
-      btn.textContent = d.releManual ? "Apagar" : "Encender";
-      btn.classList.toggle("apagar", d.releManual);
+      document.getElementById("btnOn").disabled  = !esManual || d.releManual;
+      document.getElementById("btnOff").disabled = !esManual || !d.releManual;
+      document.getElementById("panelManual").classList.toggle("habilitado", esManual);
 
       document.getElementById("estado").textContent =
         (d.sensorError ? "⚠️ Sensor desconectado | " : "") +
@@ -124,7 +145,10 @@
     }
 
     async function pedir(ruta) {
-      if (!ip) return;
+      if (!ip) {
+        document.getElementById("estado").textContent = "Escribe la IP de la ESP32 y presiona Conectar";
+        return;
+      }
       try {
         const r = await fetch(`http://${ip}${ruta}`);
         const d = await r.json();
@@ -135,9 +159,9 @@
       }
     }
 
-    function leer()          { pedir("/temperatura"); }
-    function cambiarModo(m)  { pedir("/modo?valor=" + m); }
-    function toggleManual()  { pedir("/manual?valor=" + (manualOn ? "off" : "on")); }
+    function leer()           { pedir("/temperatura"); }
+    function cambiarModo(m)   { pedir("/modo?valor=" + m); }
+    function accionManual(v)  { pedir("/manual?valor=" + v); }
 
     setInterval(leer, 2000);
     leer();
